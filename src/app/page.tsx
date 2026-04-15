@@ -2,6 +2,31 @@ import WaitlistFlow from "@/components/WaitlistFlow";
 import MotionFooter from "@/components/MotionFooter";
 import SparklesCore from "@/components/SparklesCore";
 
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MurtAPI",
+  "description": "A safety layer between AI agents and commerce APIs. Prevents duplicate refunds, broken auth, and rate-limit crashes on Shopify, Stripe, Klaviyo, and more.",
+  "url": "https://murtapi.com",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Any",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "Free during beta"
+  },
+  "audience": {
+    "@type": "Audience",
+    "audienceType": "Developers building AI agents on e-commerce platforms"
+  },
+  "creator": {
+    "@type": "Organization",
+    "name": "MurtAPI",
+    "url": "https://murtapi.com"
+  }
+};
+
 const BAD_DAYS = [
   {
     number: "01",
@@ -80,6 +105,10 @@ const PHASE1_FIXES = [
 export default function Home() {
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
 
       {/* Nav */}
       <nav className="border-b border-zinc-800 px-6 py-4">

@@ -646,6 +646,155 @@ fulfillment_agent = Agent(
 <p>Free beta at murtapi.com. Full OpenAPI spec at murtapi.com/openapi.yaml.</p>
     `,
   },
+  {
+    slug: "crewai-shopify-rate-limiting",
+    title: "How to Connect CrewAI Agents to Shopify Without Getting Rate Limited",
+    description: "CrewAI's multi-agent architecture creates burst API patterns that exhaust Shopify's GraphQL cost budget in seconds. Here's how to prevent it.",
+    date: "2025-04-08",
+    content: `
+<p>CrewAI lets you run multiple specialized agents in parallel — a researcher, an order manager, an inventory agent, all firing at once. That's powerful. It's also exactly how you exhaust Shopify's GraphQL cost budget in under 10 seconds.</p>
+
+<h2>Why CrewAI creates burst patterns</h2>
+
+<p>A typical CrewAI workflow kicks off several agents simultaneously. Each agent fetches context independently: the order agent pulls recent orders, the inventory agent checks stock levels, the customer agent fetches profile data. All three hit Shopify's GraphQL API at the same moment.</p>
+
+<p>Shopify's GraphQL rate limiter uses a <strong>cost bucket</strong> model: 1000 cost units per store, refilling at 50 units per second. A single orders query with 10 line items and variants costs ~250 units. Three agents making similar queries simultaneously costs 750+ units — nearly the entire bucket. If they retry on timeout, the bucket is empty and all three get throttled.</p>
+
+<h2>The retry cascade</h2>
+
+<p>Here's the failure pattern CrewAI teams hit most often:</p>
+<ol>
+  <li>Agent 1, 2, and 3 all fire GraphQL queries at task start</li>
+  <li>Combined cost exceeds available budget — agents 2 and 3 get 429s</li>
+  <li>CrewAI's default retry logic retries immediately (or with short backoff)</li>
+  <li>Agent 1 is still holding most of the budget refill</li>
+  <li>Agents 2 and 3 retry into a still-empty bucket</li>
+  <li>All three agents are now blocked, task stalls, LLM context window burns</li>
+</ol>
+
+<h2>What the correct wait time actually is</h2>
+
+<p>Shopify tells you exactly how long to wait — but only if you read the response headers. The <code>X-GraphQL-Cost-Include-Fields</code> and <code>extensions.cost</code> fields in GraphQL responses give you the actual cost and current bucket state.</p>
+
+<p>The mathematical wait: <code>(queryActualCost - currentlyAvailable) / 50</code> seconds. If you spent 300 units and only 100 were available, you need to wait <code>(300 - 100) / 50 = 4</code> seconds. Most agents ignore this and use fixed backoff, which is either too short (hit the wall again) or too long (waste execution time).</p>
+
+<h2>Serializing agent calls</h2>
+
+<p>For CrewAI specifically, the cleanest fix is to route all Shopify calls through a shared rate-limit-aware proxy rather than having each agent manage rate limiting independently. Agents don't share state — they can't coordinate their API usage without external infrastructure.</p>
+
+<p>The proxy maintains a shared cost bucket state and queues requests mathematically. Agent 2's request doesn't go out until the bucket has enough capacity. The agents never know this is happening — they just get responses slightly later.</p>
+
+<h2>The tool definition fix</h2>
+
+<p>If you're defining CrewAI tools that call Shopify directly, add cost awareness at the tool level:</p>
+
+<pre><code>@tool("shopify_graphql")
+def shopify_query(query: str, variables: dict = None) -> dict:
+    """Execute a Shopify GraphQL query with automatic rate limit handling."""
+    # Route through MurtAPI instead of calling Shopify directly
+    response = requests.post(
+        "https://gateway.murtapi.com/proxy",
+        headers={
+            "Authorization": f"Bearer {MURTAPI_KEY}",
+            "X-Shop-Domain": SHOP_DOMAIN
+        },
+        json={
+            "api": "shopify_admin",
+            "method": "POST",
+            "path": "/graphql.json",
+            "body": {"query": query, "variables": variables or {}}
+        }
+    )
+    return response.json()</code></pre>
+
+<p>With this pattern, rate limiting happens at the gateway. Your CrewAI tools stay simple. Multiple agents can call Shopify simultaneously — the gateway serializes and queues the actual HTTP calls.</p>
+
+<h2>Summary</h2>
+<ul>
+  <li>CrewAI's parallel execution pattern naturally creates API bursts</li>
+  <li>Shopify's cost-based rate limiter penalizes bursts harder than sequential calls</li>
+  <li>Calculate wait time mathematically from response headers, not fixed backoff</li>
+  <li>Route all Shopify calls through a shared proxy so agents coordinate without shared state</li>
+  <li>MurtAPI handles this automatically — agents make normal calls, gateway manages cost budgeting</li>
+</ul>
+    `,
+  },
+  {
+    slug: "webhook-idempotency-101",
+    title: "Webhook Idempotency 101: Why Your AI Agent Needs It and How to Implement It",
+    description: "Every webhook platform guarantees at-least-once delivery. Without idempotency, your AI agent will process the same event multiple times — with real consequences.",
+    date: "2025-04-10",
+    content: `
+<p>Every webhook platform that matters — Shopify, Stripe, Recharge, Klaviyo — guarantees <strong>at-least-once delivery</strong>. Not exactly-once. At least once. That means every webhook your AI agent receives might arrive again.</p>
+
+<p>For a human-operated webhook endpoint that just logs data, duplicates are usually harmless. For an AI agent that executes business logic, duplicates cause double refunds, double fulfillments, and double inventory adjustments.</p>
+
+<h2>What "at-least-once" means in practice</h2>
+
+<p>When Shopify sends a webhook and doesn't get a 2xx response within a few seconds, it retries. It retries up to 19 times over 48 hours. If your endpoint was slow — not down, just slow — Shopify might not wait for the response. You get the event twice.</p>
+
+<p>Network partitions, load balancer timeouts, and cold starts on serverless deployments all trigger this. It's not rare. In production with real traffic, you will receive duplicate webhooks.</p>
+
+<h2>The two-layer idempotency problem</h2>
+
+<p>Webhook idempotency has two distinct problems that get conflated:</p>
+
+<p><strong>Inbound deduplication</strong> — preventing your agent from processing the same webhook event twice. This is about the event delivery layer.</p>
+
+<p><strong>Outbound mutation safety</strong> — ensuring that if your agent retries an API call (because it got a timeout), the downstream API doesn't execute the operation twice. This is about the API call layer.</p>
+
+<p>You need both. Solving only inbound deduplication still leaves you exposed to double-execution if your agent itself crashes mid-processing and replays. Solving only outbound mutation safety still exposes you to the webhook being processed twice with different internal state.</p>
+
+<h2>Implementing inbound deduplication</h2>
+
+<p>Every Shopify webhook includes <code>X-Shopify-Webhook-Id</code> — a UUID that's unique per delivery attempt. Store this ID with a TTL of 24+ hours. Before processing any webhook, check if you've seen this ID.</p>
+
+<p>The implementation must be <strong>atomic</strong>. A non-atomic check-then-set allows two parallel agent instances to both see the event as "not processed" and both start processing:</p>
+
+<pre><code>-- Wrong: check then set (race condition)
+SELECT id FROM processed_webhooks WHERE id = $1;
+-- another process reads here, sees nothing, starts processing
+INSERT INTO processed_webhooks (id) VALUES ($1);
+
+-- Right: atomic upsert
+INSERT INTO processed_webhooks (id, processed_at)
+VALUES ($1, NOW())
+ON CONFLICT (id) DO NOTHING
+RETURNING id;
+-- only the process that gets a row back should continue</code></pre>
+
+<p>Return 200 immediately on duplicates. Never return 4xx on a duplicate — that triggers more retries from the sender, making the problem worse.</p>
+
+<h2>Implementing outbound mutation safety</h2>
+
+<p>For the agent's outbound API calls, idempotency keys work differently per platform:</p>
+
+<p><strong>Shopify</strong>: Pass <code>idempotencyKey</code> in GraphQL mutation variables. Supported on order creation, fulfillments, and refunds. Not supported on all mutations — check the changelog.</p>
+
+<p><strong>Stripe</strong>: Pass <code>Idempotency-Key</code> header on all POST requests. Store your key and reuse it for retries. Keys expire after 24 hours.</p>
+
+<p><strong>Recharge</strong>: Doesn't have first-class idempotency key support — use GET-before-POST pattern to check if the resource already exists before creating it.</p>
+
+<h2>What happens when you get it wrong</h2>
+
+<p>Real incident: an agent listening for <code>orders/paid</code> created a fulfillment and emailed the customer. Shopify retried the webhook (the agent's response was slow due to LLM call). The agent created a second fulfillment. ShipStation shipped the order twice. The second shipment had to be intercepted at the carrier. Support cost: ~3 hours. Shipping cost: $12. Trust cost: immeasurable.</p>
+
+<h2>The infrastructure approach</h2>
+
+<p>Implementing idempotency correctly in every agent is error-prone. The cleaner pattern is to handle it at the infrastructure layer — before the webhook reaches your agent.</p>
+
+<p><a href="https://murtapi.com">MurtAPI's</a> webhook relay does exactly this. Every webhook received at <code>/webhook/{api}</code> is HMAC validated, deduplicated by event ID with atomic Redis locking, and forwarded to your agent exactly once. Your agent receives a clean event stream with no duplicates. It never needs to implement deduplication logic itself.</p>
+
+<h2>Summary</h2>
+<ul>
+  <li>At-least-once delivery is not a bug — plan for duplicates in production</li>
+  <li>Inbound deduplication and outbound mutation safety are separate problems — solve both</li>
+  <li>Use atomic upserts for dedup checks — non-atomic check-then-set has a race condition</li>
+  <li>Return 200 on duplicates, never 4xx</li>
+  <li>Handle idempotency at the infrastructure layer to keep agent logic clean</li>
+</ul>
+    `,
+  },
 ];
 
 export function getPost(slug: string): BlogPost | undefined {

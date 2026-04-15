@@ -57,6 +57,12 @@ export default function DashboardClient({ user, keys: initialKeys, credentials, 
   const [newKeyValue, setNewKeyValue] = useState<string | null>(null);
   const [creatingKey, setCreatingKey] = useState(false);
 
+  // Active shop selector — used to show the X-Shop-Domain header value
+  const shopDomains = Array.from(
+    new Set(credentials.filter(c => c.shop_domain).map(c => c.shop_domain as string))
+  );
+  const [activeShop, setActiveShop] = useState<string | null>(shopDomains[0] ?? null);
+
   // Usage summary
   const totalCalls = usage.length;
   const successCalls = usage.filter(u => u.success).length;
@@ -239,19 +245,39 @@ export default function DashboardClient({ user, keys: initialKeys, credentials, 
             <>
               {shops.size > 0 && (
                 <section>
-                  <p className="text-xs text-zinc-500 uppercase tracking-widest font-mono mb-4">
-                    Connected Shops
-                    <span className="ml-2 normal-case text-zinc-600">({shops.size} shop{shops.size !== 1 ? "s" : ""})</span>
-                  </p>
+                  <div className="flex items-center justify-between mb-4">
+                    <p className="text-xs text-zinc-500 uppercase tracking-widest font-mono">
+                      Connected Shops
+                      <span className="ml-2 normal-case text-zinc-600">({shops.size} shop{shops.size !== 1 ? "s" : ""})</span>
+                    </p>
+                    {activeShop && (
+                      <span className="text-xs text-zinc-500 font-mono">
+                        Active: <span className="text-zinc-300">{activeShop}</span>
+                      </span>
+                    )}
+                  </div>
                   <div className="space-y-3">
                     {Array.from(shops.entries()).map(([domain, creds]) => {
                       const health = shopHealth(creds);
+                      const isActive = activeShop === domain;
                       return (
-                        <div key={domain} className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+                        <button
+                          key={domain}
+                          type="button"
+                          onClick={() => setActiveShop(domain)}
+                          className={`w-full text-left bg-zinc-900 border rounded-xl p-5 transition-colors ${
+                            isActive
+                              ? "border-white/30 ring-1 ring-white/10"
+                              : "border-zinc-800 hover:border-zinc-700"
+                          }`}
+                        >
                           <div className="flex items-center justify-between mb-3">
                             <div className="flex items-center gap-2">
                               <span className={`w-2 h-2 rounded-full ${STATUS_DOT[health]}`} />
                               <span className="font-mono text-sm text-white">{domain}</span>
+                              {isActive && (
+                                <span className="text-xs bg-white/10 text-zinc-300 px-2 py-0.5 rounded-full">active</span>
+                              )}
                             </div>
                             <span className="text-zinc-600 text-xs">{creds.length} API{creds.length !== 1 ? "s" : ""}</span>
                           </div>
@@ -266,7 +292,12 @@ export default function DashboardClient({ user, keys: initialKeys, credentials, 
                               );
                             })}
                           </div>
-                        </div>
+                          {isActive && (
+                            <p className="mt-3 text-zinc-600 text-xs font-mono">
+                              X-Shop-Domain: {domain}
+                            </p>
+                          )}
+                        </button>
                       );
                     })}
                   </div>

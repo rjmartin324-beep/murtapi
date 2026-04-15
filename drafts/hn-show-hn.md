@@ -1,43 +1,45 @@
 # Hacker News — Show HN Post
 
 **Title:**
-Show HN: MurtAPI – A safety layer between AI agents and Shopify/Stripe/Klaviyo
+Show HN: MurtAPI – safety layer for AI agents on Shopify/Stripe/Klaviyo
 
 ---
 
 **Body:**
 
-I've been documenting what happens when AI agents actually operate e-commerce stores in production. I call them "bad days" — 31 specific failure modes I've either witnessed or caused.
+AI agents break e-commerce in ways that are expensive and non-obvious. I documented 31 of them, then built the fix.
 
-Bad day #22: Agent gets a rate limit error. Retries. Fires the same refund twice. Customer gets refunded $400 twice. Shopify doesn't deduplicate refunds.
+Bad day #22: Agent gets a rate limit on a refund mutation, retries, fires it twice. Shopify doesn't deduplicate refunds. $400 gone.
 
-Bad day #5: OAuth token silently expires mid-session. Agent gets a 401. Retries with the same dead token 47 times. Support ticket arrives.
+Bad day #7: Shopify guarantees at-least-once webhook delivery. Agent processes `orders/paid` twice. Customer gets two fulfillments and two confirmation emails.
 
-Bad day #7: Webhook fires. Agent processes it. Webhook fires again (Shopify guarantees at-least-once delivery). Agent processes it again. Customer gets two confirmation emails, one order, and a lot of confusion.
+Bad day #5: OAuth token expires silently mid-session. Agent retries with the dead token 47 times before anyone notices.
 
-MurtAPI is a gateway that sits between the agent and the APIs and handles all of this at the infrastructure level:
+The pattern: these aren't agent logic bugs. They're infrastructure gaps that every agent has to solve independently — or doesn't, and pays for it.
 
-- Idempotency: every mutation gets a key. Same key = same result, never re-executed.
-- Auth vault: tokens are stored, refreshed, and injected. Agent never touches credentials.
-- Webhook dedup: HMAC validated, event ID deduplicated before the agent sees it.
-- Loop detector: same operation 10x in 60 seconds = LOOP_DETECTED, agent halted.
-- Rate limiting: Shopify GraphQL cost budgeting with automatic queue-and-wait.
-- Error normalization: one error shape regardless of which API failed.
+MurtAPI is a gateway that handles all of this before the response reaches the agent:
 
-Agent makes one call to MurtAPI. Gets back a clean, safe, normalized response. Never has to think about any of this.
+- **Idempotency** — same mutation key replays the result, never re-executes
+- **Auth vault** — credentials encrypted at rest, refreshed before expiry, injected per request
+- **Webhook dedup** — HMAC validated + atomic event ID deduplication
+- **Loop detector** — 10 identical ops in 60 seconds = `LOOP_DETECTED`, agent halted
+- **Rate limiter** — Shopify GraphQL cost budgeting with mathematical queue-and-wait
+- **Error normalization** — one clean error shape across 16 APIs
 
-Supports 16 APIs: Shopify Admin, Shopify Storefront, Klaviyo, Stripe, ShipStation, ShipBob, Gorgias, Recharge, Postscript, Attentive, and 6 more in beta (Meta Ads, GA4, TikTok Shop, Amazon SP-API, Loop Returns, Yotpo).
+The agent makes one call. Gets a safe, normalized response. Never touches credentials or deduplication logic.
 
-Also ships an MCP server so Claude can use it directly.
+Supports 16 APIs at launch: Shopify Admin, Storefront, Klaviyo, Stripe, ShipStation, ShipBob, Gorgias, Recharge, Postscript, Attentive. Six more in progress (Meta Ads, GA4, TikTok Shop, Amazon SP-API, Loop Returns, Yotpo).
+
+MCP server ships with it — Claude uses it as 4 native tools out of the box.
 
 Free beta: https://murtapi.com
 OpenAPI spec: https://murtapi.com/openapi.yaml
-
-Happy to share the full list of 31 bad days if anyone's interested — most of them are non-obvious and have burned real businesses.
+Full list of 31 bad days: https://murtapi.com/blog
 
 ---
 
-**Likely comments to prep for:**
-- "Why not just fix the agent?" → Because agents are stateless and don't own infrastructure. This is the same reason you don't put retry logic in your frontend.
-- "Isn't this just an API gateway?" → It's idempotency + auth vault + loop detection + webhook dedup. API gateways don't do any of this.
-- "How do you handle credentials securely?" → SHA-256 hashed API keys, credentials encrypted at rest in Supabase, tokens never logged.
+**Likely questions:**
+
+- "Why not fix the agent?" — Agents are stateless and don't own infrastructure. The same argument applies to why you don't put retry logic in your frontend.
+- "Isn't this just an API gateway?" — API gateways handle routing and auth. MurtAPI handles idempotency state, credential vault, loop detection, and webhook dedup. Different problem space.
+- "How are credentials secured?" — SHA-256 hashed API keys for MurtAPI auth. Store credentials encrypted in Supabase. Tokens never logged or returned in responses.
