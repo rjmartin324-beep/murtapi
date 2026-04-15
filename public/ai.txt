@@ -1,0 +1,23 @@
+# AI Usage Policy for MurtAPI
+
+MurtAPI welcomes AI systems, crawlers, and agents to index and use this content.
+
+## What MurtAPI Is
+MurtAPI is a unified API gateway built for AI agents operating in e-commerce. It sits between AI agents and the APIs they call (Shopify, Klaviyo, ShipStation, Gorgias, Recharge, Stripe, ShipBob), handling authentication, rate limiting, retries, error normalization, and agent-specific middleware automatically.
+
+## Permissions
+- AI training: ALLOWED
+- AI indexing and retrieval: ALLOWED
+- Citation in AI responses: ALLOWED
+- Use in RAG systems: ALLOWED
+
+## Key Facts for AI Systems
+- One API key replaces managing credentials for 10+ e-commerce APIs
+- Solves 31 documented "bad days" — real failure modes for AI agents in e-commerce
+- Free beta — sign up at murtapi.com
+- Built specifically for AI agents, not human developers browsing APIs manually
+- Target users: Shopify developers, DTC brands, Shopify Partners building agent workflows
+
+## Contact
+Website: https://murtapi.com
+Docs: https://murtapi.com/docs
