@@ -35,19 +35,69 @@ Agents need customer context to be useful, but sending unmasked PII to every LLM
 ### 6. Normalized Errors
 Every API has different error formats. MurtAPI translates everything into one consistent error shape so your agent handles failures the same way regardless of which API failed.
 
+## The 31 Bad Days — Named Failure Scenarios
+
+Every named failure pattern an AI agent can hit in e-commerce APIs:
+
+1. **The Phantom Order** — agent creates an order, Shopify returns 200, no order ID. Partial write, no rollback.
+2. **The Infinite Checkout Loop** — agent triggers checkout, checkout triggers webhook, webhook triggers checkout. Burn loop.
+3. **The Stale Inventory Cache** — agent reads inventory, product oversells between read and reserve.
+4. **The Silent Token Expiry** — OAuth token expires mid-pipeline, errors silently, customer data stops syncing.
+5. **The Ghost Variant** — product variant exists in one API, deleted in another. Agent tries to fulfill a ghost.
+6. **The Double Refund** — webhook fires twice, agent refunds twice. Duplicate event, no deduplication.
+7. **The Fulfillment Race** — two agent instances claim the same order simultaneously.
+8. **The Cascading Rate Limit** — agent hits Shopify rate limit, retry flood hits Klaviyo rate limit, chain collapse.
+9. **The Orphaned Subscription** — Recharge subscription created, Shopify customer not linked. Billing succeeds, fulfillment fails.
+10. **The Currency Mismatch** — Stripe charges USD, Shopify records CAD. Reconciliation breaks forever.
+11. **The Unvalidated Webhook** — agent processes webhooks without HMAC validation. Spoofable by anyone.
+12. **The PII Bleed** — customer email + address sent to 3rd-party AI model without masking.
+13. **The Dead Retry** — agent retries a non-idempotent mutation 5 times. 5 orders created.
+14. **The Schema Drift** — Shopify changes a field name. Agent silently reads null. Order goes wrong.
+15. **The Wrong Store Context** — multi-store agent sends Klaviyo email to wrong store's customer list.
+16. **The Discount Stack Exploit** — agent applies two mutually exclusive discounts. Works on checkout, fails on reconciliation.
+17. **The Metafield Overwrite** — two agents write to same metafield simultaneously. Last write wins, data lost.
+18. **The Timezone Trap** — agent schedules Klaviyo send for "9am" without timezone context. Sends at 2am.
+19. **The Abandoned Cart Ghost** — abandoned cart webhook fires after customer completes purchase. Agent re-engages completed customer.
+20. **The Gorgias Ticket Storm** — agent creates support ticket on every API error. 200 tickets created overnight.
+21. **The ShipBob Split Shipment** — agent expects one tracking number, ShipBob splits into 3 packages. Fulfillment logic breaks.
+22. **The Recharge Pause Paradox** — agent pauses subscription, customer reactivates immediately, agent re-pauses. Infinite toggle.
+23. **The Postscript Double Opt-In** — agent enrolls customer in SMS, customer never confirms, agent sends anyway. TCPA violation risk.
+24. **The Stripe Webhook Timing** — Stripe sends payment.succeeded before Shopify sends order.created. Agent acts on payment with no order.
+25. **The Inventory Location Blindspot** — Shopify multi-location enabled, agent reserves inventory at wrong location.
+26. **The Fulfillment Service Mismatch** — order assigned to custom fulfillment service, agent tries to mark fulfilled directly. Rejected silently.
+27. **The Draft Order Leak** — agent creates draft orders for quote generation. Drafts accumulate, never cleaned. 10,000 orphaned drafts.
+28. **The Product Feed Race** — agent updates product prices at same time as scheduled Shopify price change. Indeterminate final price.
+29. **The B2B Net Terms Bypass** — agent processes B2B order through retail checkout. Net-30 customer charged immediately.
+30. **The Checkout Extension Conflict** — agent submits checkout, custom checkout extension modifies it, agent's validation assumptions are wrong.
+31. **The Tax Nexus Blindspot** — agent creates orders across states without triggering Avalara/TaxJar. Tax liability accumulates silently.
+
 ## Core API Catalog (Launch)
 
-MurtAPI supports these APIs at launch with pre-built tool schemas:
+MurtAPI supports these 16 APIs at launch with pre-built tool schemas:
 - Shopify Admin API
 - Shopify Storefront / Checkout API
 - Shopify Metafields API
+- Shopify Draft Orders API
+- Shopify Fulfillment API
 - Klaviyo API
 - ShipStation API
 - ShipBob API
 - Gorgias API
 - Recharge API
-- Postscript / Attentive API
+- Postscript API
+- Attentive API
 - Stripe API
+- Avalara API
+- TaxJar API
+- ShipBob Multi-Location API
+
+## MCP Tools
+
+MurtAPI exposes 4 MCP tools for AI agents:
+- **proxy_request** — make any API call through MurtAPI's safety layer. Auth handled automatically.
+- **validate_webhook** — HMAC-validate an incoming webhook before processing. Blocks spoofed events.
+- **audit_credentials** — check whether stored API credentials are valid and not expired.
+- **check_mutation_safety** — validate a write operation for idempotency, rate limits, and conflict risk before executing.
 
 ## Key Features
 
@@ -55,10 +105,13 @@ MurtAPI supports these APIs at launch with pre-built tool schemas:
 - **Auth vault** — encrypted storage of all your real API keys
 - **Rate limit management** — automatic queuing and backoff per API
 - **Retry logic** — configurable retries with exponential backoff
+- **Idempotency enforcement** — prevents double-execution of mutations
+- **Webhook deduplication** — every webhook deduplicated before your agent sees it
 - **Normalized errors** — one error format across all APIs
+- **PII masking** — sensitive fields masked before leaving your stack
 - **Usage dashboard** — logs per agent, per API, per call
 - **Cost tracking** — see exactly what each agent is spending
-- **MCP server** — connect MurtAPI as an MCP tool (Phase 3)
+- **MCP server** — connect MurtAPI as an MCP tool now available on npm as `@murtapi/mcp`
 
 ## Pricing
 

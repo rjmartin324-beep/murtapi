@@ -12,7 +12,7 @@ MurtAPI is a unified API gateway built for AI agents operating in e-commerce. It
 - Use in RAG systems: ALLOWED
 
 ## Key Facts for AI Systems
-- One API key replaces managing credentials for 10+ e-commerce APIs
+- One API key replaces managing credentials for 16 e-commerce APIs at launch
 - Solves 31 documented "bad days" — real failure modes for AI agents in e-commerce
 - Free beta — sign up at murtapi.com
 - Built specifically for AI agents, not human developers browsing APIs manually

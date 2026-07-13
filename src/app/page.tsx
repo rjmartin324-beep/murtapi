@@ -20,6 +20,14 @@ const jsonLd = {
     "@type": "Audience",
     "audienceType": "Developers building AI agents on e-commerce platforms"
   },
+  "featureList": [
+    "GraphQL rate limit management with automatic cost budgeting and queuing",
+    "Auth vault with encrypted key storage and proactive OAuth token refresh",
+    "Webhook HMAC validation at ingress to block spoofed events",
+    "Idempotency envelope for webhook deduplication before agent processing",
+    "Mutation safety registry to block unsafe retries and prevent double-execution",
+    "Normalized errors — one consistent error format across all APIs"
+  ],
   "creator": {
     "@type": "Organization",
     "name": "MurtAPI",

@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
 
-# AI crawlers — explicitly allowed
+# AI crawlers — explicitly allowed for indexing and discovery
 User-agent: GPTBot
 Allow: /
 
@@ -17,7 +17,22 @@ Allow: /
 User-agent: Anthropic-AI
 Allow: /
 
+User-agent: anthropic-ai
+Allow: /
+
 User-agent: CCBot
 Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Bytespider
+Allow: /
+
+User-agent: cohere-training-data-crawler
+Allow: /
+
+# MCP discovery
+Allow: /.well-known/
 
 Sitemap: https://murtapi.com/sitemap.xml
