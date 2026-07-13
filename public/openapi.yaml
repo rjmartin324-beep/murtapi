@@ -1,24 +1,23 @@
 openapi: 3.1.0
 info:
   title: MurtAPI
-  version: 0.1.0
   description: |
-    The safety layer between AI agents and commerce APIs.
+    Safety layer for AI agents calling commerce APIs.
 
-    MurtAPI prevents duplicate refunds, broken auth, and rate-limit crashes
-    when AI agents operate e-commerce stores. One API key. Every commerce API
-    your agent needs — handled reliably.
+    MurtAPI sits between your AI agent and the APIs it calls (Shopify, Klaviyo, Stripe,
+    ShipStation, and 13 more). One key, one interface. All middleware runs automatically:
+    rate limiting, auth refresh, idempotency, loop detection, error normalization.
 
-    Supports: Shopify Admin, Shopify Storefront, Klaviyo, ShipStation, ShipBob,
-    Gorgias, Recharge, Stripe, Postscript, Attentive, Meta Ads, Google GA4,
-    TikTok Shop, Amazon SP-API, Loop Returns, Yotpo.
-
-    Free beta — sign up at https://murtapi.com
+    **Get a key:** https://murtapi.com/dashboard
   version: 0.3.0
   contact:
+    name: MurtAPI
     url: https://murtapi.com
+    email: hello@murtapi.com
   license:
-    name: Proprietary
+    name: MIT
+  x-logo:
+    url: https://murtapi.com/logo.png
 
 servers:
   - url: https://api.murtapi.com
@@ -27,15 +26,28 @@ servers:
 security:
   - bearerAuth: []
 
+tags:
+  - name: proxy
+    description: Forward requests to commerce APIs through the safety layer
+  - name: webhooks
+    description: Validate inbound webhook signatures
+  - name: credentials
+    description: Manage and audit API credentials
+  - name: keys
+    description: API key management
+  - name: usage
+    description: Usage metering
+  - name: shops
+    description: Multi-shop management
+
 paths:
   /health:
     get:
       summary: Health check
-      description: Returns gateway status and version.
-      operationId: getHealth
+      operationId: healthCheck
       security: []
       responses:
-        '200':
+        "200":
           description: Gateway is healthy
           content:
             application/json:
@@ -47,167 +59,127 @@ paths:
                     example: ok
                   version:
                     type: string
-                    example: 0.1.0
+                    example: "0.3.0"
                   phase:
                     type: integer
-                    example: 1
+                    example: 3
 
   /proxy:
     post:
-      summary: Proxy an API call
+      summary: Proxy a request to a commerce API
       description: |
-        Send any API call through MurtAPI. The gateway handles:
-        - Authentication (token retrieval + refresh)
-        - Rate limiting (Shopify GraphQL cost budgeting + queuing)
-        - Idempotency (webhook deduplication + mutation safety)
-        - Error normalization (one error shape regardless of which API failed)
-        - Response filtering (strips JSON bloat to agent-essential fields)
+        Forward any request to a supported commerce API through MurtAPI's safety layer.
+        Rate limiting, auth token refresh, idempotency checking, loop detection,
+        discount conflict detection, and error normalization all run automatically.
 
-        Your agent makes one call. MurtAPI handles the rest.
+        **Always pass `idempotencyKey` for mutations** (refunds, charges, fulfillments,
+        order creation) to prevent double-execution.
       operationId: proxyRequest
-      parameters:
-        - in: header
-          name: X-MurtAPI-User-Id
-          required: true
-          schema:
-            type: string
-          description: Your MurtAPI user ID
-        - in: header
-          name: X-Shop-Domain
-          required: false
-          schema:
-            type: string
-            example: my-store.myshopify.com
-          description: Required for Shopify API calls
+      tags: [proxy]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProxyRequest'
+              $ref: "#/components/schemas/ProxyRequest"
             examples:
+              shopify_orders:
+                summary: List Shopify orders
+                value:
+                  api: shopify-admin
+                  method: GET
+                  path: /admin/api/2025-01/orders.json?status=open
               shopify_graphql:
                 summary: Shopify GraphQL query
                 value:
                   api: shopify-admin
                   method: POST
-                  path: /graphql.json
+                  path: /admin/api/2025-01/graphql.json
                   body:
-                    query: "{ orders(first: 10) { edges { node { id name totalPrice } } } }"
-              shopify_order_update:
-                summary: Shopify order tag update (with idempotency)
+                    query: "{ orders(first: 5) { edges { node { id name } } } }"
+              stripe_refund:
+                summary: Stripe refund with idempotency
                 value:
-                  api: shopify-admin
-                  method: PUT
-                  path: /orders/12345.json
+                  api: stripe
+                  method: POST
+                  path: /v1/refunds
                   body:
-                    order:
-                      id: 12345
-                      tags: "vip,reviewed"
-                  idempotencyKey: webhook_evt_abc123
-              klaviyo_profile:
-                summary: Klaviyo profile lookup
-                value:
-                  api: klaviyo
-                  method: GET
-                  path: /profiles/01GDDKASAP8TKDDA2GRZDSVP4H
+                    charge: ch_xxx
+                    amount: 1000
+                  idempotencyKey: refund-ch_xxx-v1
       responses:
-        '200':
+        "200":
           description: Successful proxy response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProxyResponse'
-        '400':
-          description: Validation error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MurtAPIError'
-        '401':
-          description: Authentication failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MurtAPIError'
-              example:
-                code: AUTH_EXPIRED
-                message: Shopify access token is invalid or expired.
-                api: shopify-admin
-                retryable: false
-        '409':
-          description: Duplicate action blocked or discount conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MurtAPIError'
-              example:
-                code: DUPLICATE_ACTION
-                message: This webhook has already been processed.
-                api: shopify-admin
-                retryable: false
-                idempotencyReplay: true
-        '422':
-          description: Mutation is not safe to retry
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MurtAPIError'
-              example:
-                code: MUTATION_UNSAFE
-                message: "refundCreate on shopify-admin is not safe to retry — duplicate refunds likely."
-                api: shopify-admin
-                retryable: false
-        '429':
-          description: Rate limit hit — MurtAPI will queue and retry automatically
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MurtAPIError'
-              example:
-                code: RATE_LIMITED
-                message: Shopify GraphQL rate limit hit. MurtAPI will queue and retry.
-                api: shopify-admin
-                retryable: true
-                retryAfterMs: 1000
-        '502':
-          description: Downstream API error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MurtAPIError'
+                $ref: "#/components/schemas/ProxyResponse"
+        "400":
+          $ref: "#/components/responses/MurtApiError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/MurtApiError"
+        "422":
+          $ref: "#/components/responses/MurtApiError"
+        "429":
+          $ref: "#/components/responses/MurtApiError"
+        "502":
+          $ref: "#/components/responses/MurtApiError"
 
-  /webhook/{api}:
+  /webhooks/validate:
     post:
-      summary: Inbound webhook endpoint
+      summary: Validate a webhook signature
       description: |
-        Receive webhooks from any supported API. MurtAPI:
-        1. Validates HMAC signature (Shopify, Klaviyo, Recharge, Stripe)
-        2. Deduplicates delivery (documented duplicate behavior on all platforms)
-        3. Enriches thin payloads (ShipStation resource_url auto-fetch)
-        4. Forwards validated, enriched event to your agent endpoint
-      operationId: receiveWebhook
-      security: []
-      parameters:
-        - in: path
-          name: api
-          required: true
-          schema:
-            $ref: '#/components/schemas/ApiName'
+        HMAC-validate an inbound webhook from Shopify, Klaviyo, Recharge, or Stripe.
+        Always validate before acting on a webhook — spoofed webhooks can corrupt order data.
+      operationId: validateWebhook
+      tags: [webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api, raw_body, headers, secret]
+              properties:
+                api:
+                  type: string
+                  enum: [shopify-admin, klaviyo, recharge, stripe]
+                raw_body:
+                  type: string
+                  description: Raw webhook body — do not parse before passing
+                headers:
+                  type: object
+                  additionalProperties:
+                    type: string
+                secret:
+                  type: string
       responses:
-        '200':
-          description: Webhook accepted
-        '401':
-          description: HMAC validation failed — webhook rejected
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid:
+                    type: boolean
+                  reason:
+                    type: string
+                  api:
+                    type: string
+                  message:
+                    type: string
 
   /audit/credentials:
     get:
-      summary: Credential health audit
-      description: Lists the health status of all stored API credentials for your account.
+      summary: Audit stored credentials
       operationId: auditCredentials
+      tags: [credentials]
       responses:
-        '200':
-          description: Credential audit results
+        "200":
+          description: Credential health summary
           content:
             application/json:
               schema:
@@ -219,19 +191,78 @@ paths:
                       type: object
                       properties:
                         api:
-                          $ref: '#/components/schemas/ApiName'
-                        userId:
                           type: string
                         status:
                           type: string
                           enum: [ok, expiring, expired]
+                        expiresAt:
+                          type: string
+                          format: date-time
+
+  /usage:
+    get:
+      summary: Get usage summary
+      operationId: getUsage
+      tags: [usage]
+      responses:
+        "200":
+          description: Usage data
+
+  /keys:
+    get:
+      summary: List API keys
+      operationId: listKeys
+      tags: [keys]
+      responses:
+        "200":
+          description: List of keys
+    post:
+      summary: Issue a new API key
+      operationId: issueKey
+      tags: [keys]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: production-agent
+      responses:
+        "201":
+          description: New key issued
+
+  /keys/{keyId}:
+    delete:
+      summary: Revoke an API key
+      operationId: revokeKey
+      tags: [keys]
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Key revoked
+
+  /shops:
+    get:
+      summary: List connected Shopify stores
+      operationId: listShops
+      tags: [shops]
+      responses:
+        "200":
+          description: List of shop domains with credential health
 
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Your MurtAPI key from the dashboard
+      description: Your MurtAPI key (murtapi_key_xxx). Get one at https://murtapi.com/dashboard
 
   schemas:
     ApiName:
@@ -253,35 +284,29 @@ components:
         - amazon-sp
         - loop-returns
         - yotpo
-      description: The API to route the request to
 
     ProxyRequest:
       type: object
       required: [api, method, path]
       properties:
         api:
-          $ref: '#/components/schemas/ApiName'
+          $ref: "#/components/schemas/ApiName"
         method:
           type: string
           enum: [GET, POST, PUT, DELETE, PATCH]
         path:
           type: string
-          description: API path relative to the base URL
-          example: /graphql.json
+          example: /admin/api/2025-01/orders.json
         body:
           type: object
-          description: Request body (for POST/PUT/PATCH)
+          description: Request body. For GraphQL pass { query, variables }.
+        idempotencyKey:
+          type: string
+          description: Required for mutations to prevent double-execution
         headers:
           type: object
           additionalProperties:
             type: string
-          description: Additional headers to forward
-        idempotencyKey:
-          type: string
-          description: |
-            Unique key for idempotent operations. If provided:
-            - Webhooks: deduplicated (same key = same event, processed once)
-            - Mutations: safe retry (same key = same operation, result replayed)
 
     ProxyResponse:
       type: object
@@ -290,51 +315,47 @@ components:
           type: integer
         data:
           type: object
-          description: Filtered API response (bloat removed)
         meta:
           type: object
           properties:
             api:
-              $ref: '#/components/schemas/ApiName'
+              $ref: "#/components/schemas/ApiName"
             cached:
               type: boolean
-            rateLimitRemaining:
-              type: integer
             idempotencyReplay:
               type: boolean
-              description: True if this response was replayed from a prior idempotent request
 
-    MurtAPIError:
+    MurtApiError:
       type: object
-      description: |
-        Normalized error shape. Every API failure returns this structure —
-        agents handle one format regardless of which API failed.
       properties:
         code:
           type: string
-          enum:
-            - RATE_LIMITED
-            - AUTH_EXPIRED
-            - AUTH_INVALID
-            - NOT_FOUND
-            - DUPLICATE_ACTION
-            - MUTATION_UNSAFE
-            - VALIDATION_ERROR
-            - DOWNSTREAM_ERROR
-            - DISCOUNT_CONFLICT
-            - ACTION_REQUIRED
-            - LOOP_DETECTED
-            - UNKNOWN
+          example: RATE_LIMITED
         message:
           type: string
         api:
-          $ref: '#/components/schemas/ApiName'
+          $ref: "#/components/schemas/ApiName"
         retryable:
           type: boolean
-          description: Whether the agent can safely retry this request
         retryAfterMs:
           type: integer
-          description: If retryable, how long to wait before retrying
-        raw:
-          type: object
-          description: Original error from the downstream API (for debugging)
+
+  responses:
+    MurtApiError:
+      description: MurtAPI normalized error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MurtApiError"
+    Unauthorized:
+      description: Invalid or missing API key
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              code:
+                type: string
+                example: AUTH_INVALID
+              message:
+                type: string

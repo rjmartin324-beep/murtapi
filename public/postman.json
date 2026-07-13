@@ -1,30 +1,28 @@
 {
   "info": {
     "name": "MurtAPI",
-    "description": "The safety layer between AI agents and commerce APIs. One API key. 16 commerce APIs. Built-in idempotency, auth, rate limiting, and error normalization.",
+    "description": "MurtAPI — Safety layer for AI agents calling commerce APIs. Full documentation at https://murtapi.com/docs",
     "version": "0.3.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "variable": [
+    { "key": "base_url", "value": "https://api.murtapi.com", "type": "string" },
+    { "key": "murtapi_key", "value": "murtapi_key_xxx", "type": "string" }
+  ],
   "auth": {
     "type": "bearer",
-    "bearer": [{ "key": "token", "value": "{{MURTAPI_KEY}}", "type": "string" }]
+    "bearer": [{ "key": "token", "value": "{{murtapi_key}}", "type": "string" }]
   },
-  "variable": [
-    { "key": "BASE_URL", "value": "https://api.murtapi.com", "type": "string" },
-    { "key": "MURTAPI_KEY", "value": "murtapi_key_your_key_here", "type": "string" },
-    { "key": "SHOP_DOMAIN", "value": "my-store.myshopify.com", "type": "string" }
-  ],
   "item": [
     {
       "name": "Health",
       "item": [
         {
-          "name": "Health check",
+          "name": "Health Check",
           "request": {
             "method": "GET",
-            "url": "{{BASE_URL}}/health",
-            "auth": { "type": "noauth" },
-            "description": "Check gateway status and version. No auth required."
+            "url": "{{base_url}}/health",
+            "description": "Check gateway status and version."
           }
         }
       ]
@@ -33,68 +31,90 @@
       "name": "Proxy",
       "item": [
         {
-          "name": "Shopify — Get orders (GraphQL)",
+          "name": "Shopify — List Orders",
           "request": {
             "method": "POST",
-            "url": "{{BASE_URL}}/proxy",
-            "header": [{ "key": "X-Shop-Domain", "value": "{{SHOP_DOMAIN}}" }],
+            "url": "{{base_url}}/proxy",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-shop-domain", "value": "your-store.myshopify.com" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"method\": \"POST\",\n  \"path\": \"/graphql.json\",\n  \"body\": {\n    \"query\": \"{ orders(first: 10) { edges { node { id name totalPriceSet { shopMoney { amount } } createdAt } } } }\"\n  }\n}",
-              "options": { "raw": { "language": "json" } }
+              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"method\": \"GET\",\n  \"path\": \"/admin/api/2025-01/orders.json?status=open&limit=10\"\n}"
             },
-            "description": "Fetch the last 10 Shopify orders via GraphQL. Rate limiting and auth handled automatically."
+            "description": "List open Shopify orders through the MurtAPI safety layer."
           }
         },
         {
-          "name": "Shopify — Create refund (with idempotency)",
+          "name": "Shopify — GraphQL (Order Query)",
           "request": {
             "method": "POST",
-            "url": "{{BASE_URL}}/proxy",
-            "header": [{ "key": "X-Shop-Domain", "value": "{{SHOP_DOMAIN}}" }],
+            "url": "{{base_url}}/proxy",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-shop-domain", "value": "your-store.myshopify.com" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"method\": \"POST\",\n  \"path\": \"/orders/ORDER_ID/refunds.json\",\n  \"body\": {\n    \"refund\": {\n      \"currency\": \"USD\",\n      \"notify\": true,\n      \"note\": \"Customer requested refund\",\n      \"transactions\": [{\n        \"parent_id\": \"TRANSACTION_ID\",\n        \"amount\": \"10.00\",\n        \"kind\": \"refund\",\n        \"gateway\": \"bogus\"\n      }]\n    }\n  },\n  \"idempotencyKey\": \"refund_order_ORDER_ID_evt_123\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "description": "Create a Shopify refund. idempotencyKey prevents double-refunds if retried."
+              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"method\": \"POST\",\n  \"path\": \"/admin/api/2025-01/graphql.json\",\n  \"body\": {\n    \"query\": \"{ orders(first: 5) { edges { node { id name totalPriceSet { shopMoney { amount } } } } } }\"\n  }\n}"
+            }
           }
         },
         {
-          "name": "Klaviyo — Get profile",
+          "name": "Shopify — Create Refund (with idempotency)",
           "request": {
             "method": "POST",
-            "url": "{{BASE_URL}}/proxy",
+            "url": "{{base_url}}/proxy",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-shop-domain", "value": "your-store.myshopify.com" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"api\": \"klaviyo\",\n  \"method\": \"GET\",\n  \"path\": \"/profiles/PROFILE_ID\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"method\": \"POST\",\n  \"path\": \"/admin/api/2025-01/orders/ORDER_ID/refunds.json\",\n  \"body\": {\n    \"refund\": {\n      \"notify\": true,\n      \"note\": \"Customer requested\",\n      \"shipping\": { \"full_refund\": false },\n      \"refund_line_items\": []\n    }\n  },\n  \"idempotencyKey\": \"refund-ORDER_ID-v1\"\n}"
             },
-            "description": "Fetch a Klaviyo customer profile."
+            "description": "Always pass idempotencyKey for mutations. MurtAPI blocks duplicate execution."
           }
         },
         {
-          "name": "Stripe — Create payment intent (with idempotency)",
+          "name": "Klaviyo — Track Event",
           "request": {
             "method": "POST",
-            "url": "{{BASE_URL}}/proxy",
+            "url": "{{base_url}}/proxy",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"api\": \"stripe\",\n  \"method\": \"POST\",\n  \"path\": \"/v1/payment_intents\",\n  \"body\": {\n    \"amount\": 2000,\n    \"currency\": \"usd\",\n    \"payment_method_types\": [\"card\"]\n  },\n  \"idempotencyKey\": \"pi_order_ORDER_ID_attempt_1\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "description": "Create a Stripe payment intent. idempotencyKey prevents duplicate charges."
+              "raw": "{\n  \"api\": \"klaviyo\",\n  \"method\": \"POST\",\n  \"path\": \"/api/events/\",\n  \"body\": {\n    \"data\": {\n      \"type\": \"event\",\n      \"attributes\": {\n        \"metric\": { \"data\": { \"type\": \"metric\", \"attributes\": { \"name\": \"Placed Order\" } } },\n        \"profile\": { \"data\": { \"type\": \"profile\", \"attributes\": { \"email\": \"customer@example.com\" } } },\n        \"properties\": { \"order_id\": \"12345\", \"value\": 99.99 }\n      }\n    }\n  }\n}"
+            }
           }
         },
         {
-          "name": "ShipStation — Get shipments",
+          "name": "Stripe — Create Refund (with idempotency)",
           "request": {
             "method": "POST",
-            "url": "{{BASE_URL}}/proxy",
+            "url": "{{base_url}}/proxy",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"api\": \"shipstation\",\n  \"method\": \"GET\",\n  \"path\": \"/shipments?pageSize=25&page=1\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "raw": "{\n  \"api\": \"stripe\",\n  \"method\": \"POST\",\n  \"path\": \"/v1/refunds\",\n  \"body\": {\n    \"charge\": \"ch_xxx\",\n    \"amount\": 1000\n  },\n  \"idempotencyKey\": \"refund-ch_xxx-v1\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Validate Shopify Webhook",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/webhooks/validate",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"raw_body\": \"{\\\"id\\\":1234,\\\"email\\\":\\\"test@example.com\\\"}\",\n  \"headers\": {\n    \"x-shopify-hmac-sha256\": \"BASE64_HMAC_HERE\",\n    \"x-shopify-topic\": \"orders/create\"\n  },\n  \"secret\": \"your_webhook_secret\"\n}"
             }
           }
         }
@@ -104,11 +124,11 @@
       "name": "Credentials",
       "item": [
         {
-          "name": "Audit credentials",
+          "name": "Audit Credentials",
           "request": {
             "method": "GET",
-            "url": "{{BASE_URL}}/audit/credentials",
-            "description": "Check health of all stored API credentials. Returns ok / expiring / expired status for each."
+            "url": "{{base_url}}/audit/credentials",
+            "description": "Check health of all stored API tokens. Returns expired, expiring, and healthy credentials."
           }
         }
       ]
@@ -117,11 +137,11 @@
       "name": "Usage",
       "item": [
         {
-          "name": "Get usage summary",
+          "name": "Get Usage Summary",
           "request": {
             "method": "GET",
-            "url": "{{BASE_URL}}/usage",
-            "description": "7-day API call statistics — total, success, errors, by-API breakdown."
+            "url": "{{base_url}}/usage",
+            "description": "Get API call counts, error rates, and usage by API for your account."
           }
         }
       ]
@@ -130,24 +150,21 @@
       "name": "API Keys",
       "item": [
         {
-          "name": "List API keys",
-          "request": { "method": "GET", "url": "{{BASE_URL}}/keys" }
+          "name": "List Keys",
+          "request": { "method": "GET", "url": "{{base_url}}/keys" }
         },
         {
-          "name": "Create API key",
+          "name": "Issue Key",
           "request": {
             "method": "POST",
-            "url": "{{BASE_URL}}/keys",
-            "body": {
-              "mode": "raw",
-              "raw": "{ \"name\": \"Production agent\" }",
-              "options": { "raw": { "language": "json" } }
-            }
+            "url": "{{base_url}}/keys",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"name\": \"production-agent\" }" }
           }
         },
         {
-          "name": "Revoke API key",
-          "request": { "method": "DELETE", "url": "{{BASE_URL}}/keys/KEY_ID" }
+          "name": "Revoke Key",
+          "request": { "method": "DELETE", "url": "{{base_url}}/keys/KEY_ID_HERE" }
         }
       ]
     },
@@ -155,34 +172,12 @@
       "name": "Shops",
       "item": [
         {
-          "name": "List connected shops",
+          "name": "List Shops",
           "request": {
             "method": "GET",
-            "url": "{{BASE_URL}}/shops",
-            "description": "List all Shopify store domains connected to this account with credential health per shop."
+            "url": "{{base_url}}/shops",
+            "description": "List all Shopify store domains connected to your account with credential health status."
           }
-        }
-      ]
-    },
-    {
-      "name": "Webhook Relay",
-      "item": [
-        {
-          "name": "Register relay",
-          "request": {
-            "method": "POST",
-            "url": "{{BASE_URL}}/webhook/relay",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"api\": \"shopify-admin\",\n  \"shop_domain\": \"{{SHOP_DOMAIN}}\",\n  \"target_url\": \"https://your-agent.com/webhook\",\n  \"secret\": \"your-shopify-webhook-secret\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "description": "Register a webhook relay. Shopify sends to MurtAPI → MurtAPI validates HMAC, deduplicates, forwards clean event to your agent."
-          }
-        },
-        {
-          "name": "List relays",
-          "request": { "method": "GET", "url": "{{BASE_URL}}/webhook/relay" }
         }
       ]
     }
